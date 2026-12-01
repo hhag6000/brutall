@@ -722,6 +722,34 @@ function ILtoKg(x){return Math.round((+x||0)*ILKGLB*100)/100;}
 function ILtoLb(x){return Math.round((+x||0)/ILKGLB*10)/10;}
 function ILgetU(n){try{return(JSON.parse(localStorage.getItem("ironlog_units")||"{}")[n]==="lb")?"lb":"kg";}catch(e){return"kg";}}
 function ILsetU(n,u){try{var m=JSON.parse(localStorage.getItem("ironlog_units")||"{}");m[n]=u;localStorage.setItem("ironlog_units",JSON.stringify(m));}catch(e){}}
+/* heaviest (non-warmup) weight this exercise ever reached on days BEFORE dk — the record to beat */
+function ILbestPrev(gym,dk,name){
+  var meta={};try{meta=JSON.parse(localStorage.getItem("ironlog_ex_meta")||"{}")||{};}catch(e){}
+  var mine=ILnames(name,meta),best=0,k,kk,arr,nn,i,j,hit,v;
+  for(k in gym){
+    if(!(k<dk)||!gym[k]||!gym[k].sets)continue;
+    for(kk in gym[k].sets){
+      nn=ILnames(kk,meta);hit=false;
+      for(i=0;i<nn.length;i++){if(mine.indexOf(nn[i])>=0){hit=true;break;}}
+      if(!hit)continue;
+      arr=gym[k].sets[kk]||[];
+      for(j=0;j<arr.length;j++){if(arr[j]&&arr[j].color!=="white"&&(+arr[j].reps||0)>=6){v=+arr[j].weight||0;if(v>best)best=v;}}
+    }
+  }
+  return best;
+}
+/* THE gold set of the day: the first set that reached today's top weight, only if that weight beats the old record.
+   Derived from the data every render, so add / edit / delete / re-add always give the same result. -1 = no gold. */
+function ILgoldIdx(sets,best){
+  if(!(best>0)||!sets)return -1;
+  var top=0,idx=-1,i,v;
+  for(i=0;i<sets.length;i++){
+    if(!sets[i]||sets[i].color==="white"||(+sets[i].reps||0)<6)continue;
+    v=+sets[i].weight||0;
+    if(v>top+0.0001){top=v;idx=i;}
+  }
+  return(top>best+0.0001)?idx:-1;
+}
 function ILprCheck(gym,dk,nm,w,color,reps){
   try{
     w=+w||0;if(!(w>0)||color==="white")return;
@@ -954,20 +982,23 @@ function ILSet(P){
   var repRef=c.useRef(null);
   var badgeRef=c.useRef(null),fls=c.useState(false),flG=fls[0],setFlG=fls[1];
   var rowRef=c.useRef(null),hitPrev=c.useRef(P.hit),hitMounted=c.useRef(false);
-  var chRef=c.useRef({w:st.weight,r:st.reps});
+  var chRef=c.useRef({w:st.weight,r:st.reps}),goldPrev=c.useRef(false);
   c.useEffect(function(){
     var F=window.ILFX,go=false,gold=false;
     /* gold fireworks = new weight record; green fireworks = fresh set with 12+ reps; nothing else */
-    var gl=!!(F&&F._goldAt&&Date.now()-F._goldAt<1500&&Math.abs((+st.weight||0)-(F._goldW||0))<.01&&st.color!=="white");
+    var gl=!!P.gold&&st.color!=="white";
     var chg=chRef.current.w!==st.weight||chRef.current.r!==st.reps;
+    var justAdded=!hitMounted.current&&!!F&&Date.now()-(F._addedAt||0)<1500;
     if(F&&rowRef.current&&st.color!=="white"){
-      if(gl&&(!hitMounted.current||chg)){gold=true;go=true;}
-      else if(!hitMounted.current&&(+st.reps||0)>=12){go=Date.now()-(F._addedAt||0)<1500;}
+      /* gold only when THIS set just became the record set (new set, or its weight/reps were edited) — not when another set's change moves the gold here */
+      if(gl&&!goldPrev.current&&(justAdded||(hitMounted.current&&chg))){gold=true;go=true;}
+      else if(!gl&&!hitMounted.current&&(+st.reps||0)>=12){go=Date.now()-(F._addedAt||0)<1500;}
     }
+    goldPrev.current=gl;
     chRef.current={w:st.weight,r:st.reps};
     if(go){var r=(badgeRef.current||rowRef.current).getBoundingClientRect(),bx=r.left+r.width/2,by=r.top+r.height/2;if(gold){F._goldAt=0;F.hitGold(bx,by);}else{F.hit(bx,by);setFlG(true);setTimeout(function(){setFlG(false);},2600);}}
     hitPrev.current=P.hit;hitMounted.current=true;
-  },[P.hit,st.weight,st.reps]);
+  },[P.hit,P.gold,st.weight,st.reps]);
   c.useEffect(function(){setR(ILrepsTxt(st));setW(dw(st.weight));},[st.reps,st.hi,st.weight,P.unit]);
 
   var commit=function(){
@@ -1016,7 +1047,7 @@ function ILSet(P){
       wBtn("+",1)));
   var badgeBg=st.color?(SETCOLORS.filter(function(cc){return cc.key===st.color;})[0]||{}).color||P.accent:(P.hit?ILGREEN:P.accent);
   var badgeContent=st.color?(P.idx+1):(P.hit?"\u2713":P.idx+1);
-  var isGoldB=!!st.pr&&st.color!=="white";
+  var isGoldB=!!P.gold&&st.color!=="white";
   var badgeNumCol=isGoldB?"#FFC107":(flG?"#4CAF50":(st.color==="white"?"#111":"#fff"));
   if(isGoldB)badgeBg="#1c1500";else if(flG&&!st.color)badgeBg="#10230f";
   var picker=pickerOpen&&ILh("div",{onClick:function(ev){ev.stopPropagation();},style:{marginTop:2,marginBottom:8,padding:"12px",borderRadius:12,background:"#0b0b0d",border:"1px solid rgba(255,255,255,0.1)"}},
@@ -1057,6 +1088,7 @@ function ILEx(P){
   /* goal/weekly-increase basis: white-tagged sets (warmup/junk) never count toward the target */
   var prevG=prev?{date:prev.date,sets:prev.sets.filter(function(x){return x&&x.color!=="white";})}:prev;
   if(prevG&&!prevG.sets.length){prev=null;prevG=null;}
+  var goldI=ILgoldIdx(C,P.prBest);
   var ds=c.useState({}),dr=ds[0],setDr=ds[1];
   var fus=c.useState(0),fu=fus[1],unit=ILgetU(S.name),cv=function(x){return unit==="lb"?ILtoLb(x):(+x||0);};
   var ts=c.useState(false),tOpen=ts[0],setTOpen=ts[1];
@@ -1341,12 +1373,11 @@ function ILEx(P){
       C.map(function(x,i){
         var t=ILtarget(prevG,i,trule);
         var hit=ILhit(x,t);
-        return ILh(ILSet,{key:i,idx:i,set:x,hit:hit,unit:unit,accent:A,warmN:P.warmN,onWarm:P.onWarm,onCommit:function(r,w,hi){P.onEdit(i,r,w,hi);},onDelete:function(){P.onDel(i);},onColor:function(color){P.onSetColor&&P.onSetColor(i,color);},onNote:function(note){P.onSetNote&&P.onSetNote(i,note);}});
+        return ILh(ILSet,{key:i,idx:i,set:x,hit:hit||(P.prBest>0&&(+x.weight||0)>P.prBest&&x.color!=="white"),gold:i===goldI,unit:unit,accent:A,warmN:P.warmN,onWarm:P.onWarm,onCommit:function(r,w,hi){P.onEdit(i,r,w,hi);},onDelete:function(){P.onDel(i);},onColor:function(color){P.onSetColor&&P.onSetColor(i,color);},onNote:function(note){P.onSetNote&&P.onSetNote(i,note);}});
       })),
     ILh("div",{style:{display:"flex",alignItems:"baseline",justifyContent:"space-between",margin:"2px 2px 8px"}},
       ILh("span",{style:{fontFamily:ILF.n,fontSize:13,fontWeight:600,color:"#fff",letterSpacing:.5}},"SET "+(n+1)),
-      ILh("button",{type:"button",onClick:function(){ILsetU(S.name,unit==="lb"?"kg":"lb");fu(function(x){return x+1;});},style:{padding:"4px 12px",borderRadius:20,border:"1px solid "+A+"66",background:"transparent",color:A,fontFamily:ILF.n,fontSize:12,fontWeight:700,letterSpacing:.5,cursor:"pointer"}},unit==="lb"?"○ KG   ● LB":"● KG   ○ LB"),
-      target&&ILh("span",{style:{fontFamily:ILF.b,fontSize:12,color:A,direction:"rtl"}},"الهدف: ",ILltr(String(target.reps))," عدة",target.weight?" × ":null,target.weight?ILltr(ILnum(cv(target.weight))+" "+unit):null)),
+      ILh("button",{type:"button",onClick:function(){ILsetU(S.name,unit==="lb"?"kg":"lb");fu(function(x){return x+1;});},style:{padding:"4px 12px",borderRadius:20,border:"1px solid "+A+"66",background:"transparent",color:A,fontFamily:ILF.n,fontSize:12,fontWeight:700,letterSpacing:.5,cursor:"pointer"}},unit==="lb"?"○ KG   ● LB":"● KG   ○ LB")),
     ILh("div",{style:{display:"flex",gap:10}},
       ILStep({label:"REPS \u00B7 عدات",value:reps,mode:"numeric",rangeOk:true,step:1,placeholder:repsPh,sug:repsSug,accent:A,onChange:function(v){setDr(Object.assign({},dr,{r:v}));}}),
       ILStep({label:"WEIGHT \u00B7 وزن "+unit,value:weight,mode:"decimal",step:unit==="lb"?5:2.5,placeholder:weightPh,sug:wSug,accent:"#7d7d86",onChange:function(v){setDr(Object.assign({},dr,{w:v}));}})),
@@ -1448,7 +1479,6 @@ function ILLog(P){
     if(cur.length<warmOf(nm)){ns.color="white";ns.auto=true;} /* auto warm-up set */
     if(window.ILU==="lb")ns.u="lb";window.ILU="";
     if(window.ILFX)window.ILFX._addedAt=Date.now();
-    if(ILprCheck(data.gym,dk,nm,w,ns.color,r)){ns.pr=1;cur=cur.map(function(s){if(!s||!s.pr)return s;var o=Object.assign({},s);delete o.pr;return o;});}
     put(nm,cur.concat([ns]));
   };
   var setWarm=function(nm,n){
@@ -1466,7 +1496,7 @@ function ILLog(P){
     }
     save(nd);
   };
-  var editSet=function(nm,i,r,w,hi){var a=setsOf(nm).slice();var o=Object.assign({},a[i],{reps:r,weight:w});if(hi)o.hi=hi;else delete o.hi;if(window.ILU){if(window.ILU==="lb")o.u="lb";else delete o.u;window.ILU="";}a[i]=o;ILprCheck(data.gym,dk,nm,w,o.color,r);put(nm,a);};
+  var editSet=function(nm,i,r,w,hi){var a=setsOf(nm).slice();var o=Object.assign({},a[i],{reps:r,weight:w});if(hi)o.hi=hi;else delete o.hi;if(window.ILU){if(window.ILU==="lb")o.u="lb";else delete o.u;window.ILU="";}a[i]=o;put(nm,a);};
   var setSetMeta=function(nm,i,patch){var a=setsOf(nm).slice();a[i]=Object.assign({},a[i],patch);put(nm,a);};
   var delSet=function(nm,i){
     var a=setsOf(nm).slice(),gone=a.splice(i,1)[0];
@@ -1607,7 +1637,7 @@ function ILLog(P){
       var prevRec=ILprev(gym,dk,nm);
       return ILh(ILEx,{key:ck,ex:S,sets:setsOf(nm),ac:ac,prev:prevRec,rule:ILrule(data,nm,dk),prevRule:ILrule(data,(prevRec&&prevRec.key)||nm,prevRec&&prevRec.date,true),open:P.open===ck,dragging:dragName===ck,
         timer:P.timer,activeRest:activeRest,onActiveRest:function(){setActiveRest(nm);},
-        failurePR:prs[nm],
+        failurePR:prs[nm],prBest:ILbestPrev(gym,dk,nm),
         swapped:alt,origName:S0.name,origSets:S0.sets,swapMeta:data.swapMeta||{},onSaveAltMeta:function(name,sets){saveAltMeta(name,sets);},swapOpts:swapOptsAll[ck]||[],takenNames:takenOther,
         onPickSwap:function(name){pickSwap(ck,name);},
         onAddSwap:function(name){addSwapOpt(ck,name,S0.name);},
