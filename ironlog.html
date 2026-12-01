@@ -734,7 +734,7 @@ function ILprCheck(gym,dk,nm,w,color,reps){
     }
     var F=window.ILFX;if(!F||!(best>0)||w<=best)return;
     F._pr=F._pr||{};var key=dk+"|"+nm;if((F._pr[key]||0)>=w)return;
-    F._pr[key]=w;F.pr(nm,w);
+    F._pr[key]=w;F.pr(nm,w);return true;
   }catch(e){}
 }
 /* progression rule chosen by the user for this exercise: +r reps, +k kg */
@@ -952,6 +952,7 @@ function ILSet(P){
   var U=P.unit==="lb"?"lb":"kg",dw=function(x){return x?ILnum(U==="lb"?ILtoLb(x):x):"";};
   var ws=c.useState(dw(st.weight)),w=ws[0],setW=ws[1];
   var repRef=c.useRef(null);
+  var badgeRef=c.useRef(null),fls=c.useState(false),flG=fls[0],setFlG=fls[1];
   var rowRef=c.useRef(null),hitPrev=c.useRef(P.hit),hitMounted=c.useRef(false);
   var chRef=c.useRef({w:st.weight,r:st.reps});
   c.useEffect(function(){
@@ -964,7 +965,7 @@ function ILSet(P){
       else if(!hitMounted.current&&(+st.reps||0)>=12){go=Date.now()-(F._addedAt||0)<1500;}
     }
     chRef.current={w:st.weight,r:st.reps};
-    if(go){var r=rowRef.current.getBoundingClientRect();if(gold){F._goldAt=0;F.hitGold(r.left+30,r.top+r.height/2);}else F.hit(r.left+30,r.top+r.height/2);}
+    if(go){var r=(badgeRef.current||rowRef.current).getBoundingClientRect(),bx=r.left+r.width/2,by=r.top+r.height/2;if(gold){F._goldAt=0;F.hitGold(bx,by);}else{F.hit(bx,by);setFlG(true);setTimeout(function(){setFlG(false);},2600);}}
     hitPrev.current=P.hit;hitMounted.current=true;
   },[P.hit,st.weight,st.reps]);
   c.useEffect(function(){setR(ILrepsTxt(st));setW(dw(st.weight));},[st.reps,st.hi,st.weight,P.unit]);
@@ -1015,6 +1016,9 @@ function ILSet(P){
       wBtn("+",1)));
   var badgeBg=st.color?(SETCOLORS.filter(function(cc){return cc.key===st.color;})[0]||{}).color||P.accent:(P.hit?ILGREEN:P.accent);
   var badgeContent=st.color?(P.idx+1):(P.hit?"\u2713":P.idx+1);
+  var isGoldB=!!st.pr&&st.color!=="white";
+  var badgeNumCol=isGoldB?"#FFC107":(flG?"#4CAF50":(st.color==="white"?"#111":"#fff"));
+  if(isGoldB)badgeBg="#1c1500";else if(flG&&!st.color)badgeBg="#10230f";
   var picker=pickerOpen&&ILh("div",{onClick:function(ev){ev.stopPropagation();},style:{marginTop:2,marginBottom:8,padding:"12px",borderRadius:12,background:"#0b0b0d",border:"1px solid rgba(255,255,255,0.1)"}},
     ILh("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}},
       ILh("span",{style:{..._.label,margin:0}},"لوّن المجموعة"),
@@ -1040,7 +1044,7 @@ function ILSet(P){
         ILh("button",{type:"button",onClick:function(ev){ev.stopPropagation();sw.close();P.onDelete();},style:{width:64,height:38,borderRadius:10,border:"none",background:"linear-gradient(180deg,#ff453a,#c4221c)",color:"#fff",fontFamily:ILF.b,fontWeight:700,fontSize:13,cursor:"pointer"}},"مسح")),
       ILh("div",{onClick:function(ev){if(sw.revealed){ev.preventDefault();sw.close();}},
           style:{position:"relative",display:"grid",gridTemplateColumns:"34px 1fr 1fr 34px",gap:8,alignItems:"center",padding:"5px 5px",background:"#0f0f12",transform:"translateX("+sw.x+"px)",transition:sw.anim?"transform .18s ease":"none"}},
-        ILh("div",{onClick:function(ev){ev.stopPropagation();setPickerOpen(!pickerOpen);},style:{width:32,height:32,borderRadius:9,background:badgeBg,border:st.color==="black"?"1px solid rgba(255,255,255,0.25)":st.color==="white"?"1px solid rgba(0,0,0,0.15)":"none",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:ILF.n,fontWeight:700,fontSize:13,color:st.color==="white"?"#111":"#fff",cursor:"pointer"}},badgeContent),
+        ILh("div",{ref:badgeRef,onClick:function(ev){ev.stopPropagation();setPickerOpen(!pickerOpen);},style:{width:32,height:32,borderRadius:9,background:badgeBg,border:isGoldB?"1.5px solid #FFC107":(flG&&!st.color)?"1.5px solid #4CAF50":st.color==="black"?"1px solid rgba(255,255,255,0.25)":st.color==="white"?"1px solid rgba(0,0,0,0.15)":"none",boxShadow:isGoldB?"0 0 10px rgba(255,193,7,.55)":"none",transition:"color .3s,background .3s,border-color .3s",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:ILF.n,fontWeight:700,fontSize:13,color:badgeNumCol,cursor:"pointer"}},badgeContent),
         inp(r,setR,"numeric","0",repRef),
         inp(w,setW,"decimal","\u2014"),
         ILh("button",{type:"button",onClick:function(ev){ev.stopPropagation();P.onDelete();},title:"مسح المجموعة",style:{width:32,height:32,borderRadius:9,border:"1px solid rgba(255,69,58,0.4)",background:"rgba(255,69,58,0.12)",color:"#ff453a",fontFamily:ILF.n,fontWeight:700,fontSize:16,lineHeight:1,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}},"\u2715"))),
@@ -1444,7 +1448,7 @@ function ILLog(P){
     if(cur.length<warmOf(nm)){ns.color="white";ns.auto=true;} /* auto warm-up set */
     if(window.ILU==="lb")ns.u="lb";window.ILU="";
     if(window.ILFX)window.ILFX._addedAt=Date.now();
-    ILprCheck(data.gym,dk,nm,w,ns.color,r);
+    if(ILprCheck(data.gym,dk,nm,w,ns.color,r)){ns.pr=1;cur=cur.map(function(s){if(!s||!s.pr)return s;var o=Object.assign({},s);delete o.pr;return o;});}
     put(nm,cur.concat([ns]));
   };
   var setWarm=function(nm,n){
